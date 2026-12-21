@@ -384,12 +384,14 @@ const MINIMAL_OPENAPI = {
   paths: {},
 };
 
-/** 安装 fetch + AbortSignal.timeout 的 mock，返回捕获到的超时值数组 */
+/** 安装 fetch + AbortSignal.timeout 的 mock，返回捕获到的超时值与请求体 */
 function mockFetchAndTimeout(): {
   timeoutCalls: number[];
+  requestBodies: Record<string, unknown>[];
   restore: () => void;
 } {
   const timeoutCalls: number[] = [];
+  const requestBodies: Record<string, unknown>[] = [];
   // 用箭头函数包裹原始方法引用，避免 unbound-method 告警（mock 场景下故意解绑 this）
   const originalTimeout = (ms: number) => AbortSignal.timeout(ms);
   const originalFetch = globalThis.fetch;
@@ -399,14 +401,19 @@ function mockFetchAndTimeout(): {
     return new AbortController().signal;
   }) as typeof AbortSignal.timeout;
 
-  globalThis.fetch = (async () =>
-    new Response(JSON.stringify(MINIMAL_OPENAPI), {
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    if (typeof init?.body === 'string') {
+      requestBodies.push(JSON.parse(init.body) as Record<string, unknown>);
+    }
+    return new Response(JSON.stringify(MINIMAL_OPENAPI), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
-    })) as typeof fetch;
+    });
+  }) as typeof fetch;
 
   return {
     timeoutCalls,
+    requestBodies,
     restore: () => {
       AbortSignal.timeout = originalTimeout as typeof AbortSignal.timeout;
       globalThis.fetch = originalFetch;
@@ -414,17 +421,17 @@ function mockFetchAndTimeout(): {
   };
 }
 
-test('ApifoxAdapter should pass fetchTimeoutMs to AbortSignal.timeout', async () => {
-  // 调用 super 以走到真实 fetch + AbortSignal.timeout
-  class SpyAdapter extends ApifoxAdapter {
-    protected override async fetchOpenApiData(
-      config: { projectId: string | number; token: string },
-      fetchTimeoutMs?: number,
-    ) {
-      return super.fetchOpenApiData(config, fetchTimeoutMs);
-    }
+// 调用 super 以走到真实 fetch + AbortSignal.timeout / 请求体构造
+class SpyAdapter extends ApifoxAdapter {
+  protected override async fetchOpenApiData(
+    config: { projectId: string | number; token: string },
+    fetchTimeoutMs?: number,
+  ) {
+    return super.fetchOpenApiData(config, fetchTimeoutMs);
   }
+}
 
+test('ApifoxAdapter should pass fetchTimeoutMs to AbortSignal.timeout', async () => {
   const { timeoutCalls, restore } = mockFetchAndTimeout();
   const adapter = new SpyAdapter();
   try {
@@ -440,15 +447,6 @@ test('ApifoxAdapter should pass fetchTimeoutMs to AbortSignal.timeout', async ()
 });
 
 test('ApifoxAdapter should default fetchTimeoutMs to 30000 when not provided', async () => {
-  class SpyAdapter extends ApifoxAdapter {
-    protected override async fetchOpenApiData(
-      config: { projectId: string | number; token: string },
-      fetchTimeoutMs?: number,
-    ) {
-      return super.fetchOpenApiData(config, fetchTimeoutMs);
-    }
-  }
-
   const { timeoutCalls, restore } = mockFetchAndTimeout();
   const adapter = new SpyAdapter();
   try {
@@ -467,7 +465,7 @@ test('buildExportRequestBody: explicit undefined exportOptions keys must not ove
   const body = buildExportRequestBody({
     scope: undefined,
     oasVersion: '3.1',
-  } as never);
+  });
   expect(body.scope).toEqual({ type: 'ALL' });
   expect(body.oasVersion).toBe('3.1');
   expect(body.options).toEqual({
@@ -499,4 +497,88 @@ test('buildExportRequestBody: empty options yield full defaults', () => {
       includeApifoxExtensionProperties: false,
     },
   });
+});
+
+test('buildExportRequestBody: branchId, environmentIds and moduleId are forwarded', () => {
+  const body = buildExportRequestBody({
+    branchId: 123,
+    environmentIds: [456, 789],
+    moduleId: 8503289,
+    scope: { type: 'SELECTED_FOLDERS', selectedFolderIds: [99549445] },
+  });
+  expect(body.branchId).toBe(123);
+  expect(body.environmentIds).toEqual([456, 789]);
+  expect(body.moduleId).toBe(8503289);
+  expect(body.scope).toEqual({
+    type: 'SELECTED_FOLDERS',
+    selectedFolderIds: [99549445],
+  });
+});
+
+test('buildExportRequestBody: omitted branchId, environmentIds and moduleId are not sent', () => {
+  const body = buildExportRequestBody({
+    branchId: undefined,
+    environmentIds: undefined,
+    moduleId: undefined,
+  });
+  expect(body).not.toHaveProperty('branchId');
+  expect(body).not.toHaveProperty('environmentIds');
+  expect(body).not.toHaveProperty('moduleId');
+});
+
+test('buildExportRequestBody: zero and empty-array values are forwarded, not treated as unset', () => {
+  const body = buildExportRequestBody({
+    branchId: 0,
+    environmentIds: [],
+    moduleId: 0,
+  });
+  expect(body.branchId).toBe(0);
+  expect(body.environmentIds).toEqual([]);
+  expect(body.moduleId).toBe(0);
+});
+
+test('ApifoxAdapter should send branchId, environmentIds and moduleId in export request body', async () => {
+  const { requestBodies, restore } = mockFetchAndTimeout();
+  try {
+    await new SpyAdapter().parse(
+      {
+        projectId: '123',
+        token: 'abc',
+        exportOptions: {
+          branchId: 123,
+          environmentIds: [456],
+          moduleId: 789,
+          scope: { type: 'SELECTED_FOLDERS', selectedFolderIds: [99549445] },
+        },
+      },
+      { fetchTimeoutMs: 5000, validateOpenApi: false },
+    );
+  } finally {
+    restore();
+  }
+
+  expect(requestBodies).toHaveLength(1);
+  expect(requestBodies[0]).toEqual({
+    exportFormat: 'JSON',
+    oasVersion: '3.0',
+    scope: { type: 'SELECTED_FOLDERS', selectedFolderIds: [99549445] },
+    options: {
+      addFoldersToTags: false,
+      includeApifoxExtensionProperties: false,
+    },
+    branchId: 123,
+    environmentIds: [456],
+    moduleId: 789,
+  });
+});
+
+test('buildExportRequestBody: null values are treated as unset', () => {
+  const body = buildExportRequestBody({
+    branchId: null,
+    environmentIds: null,
+    moduleId: null,
+  } as unknown as Partial<ApifoxExportToOpenAPIOptions>);
+  expect(body).not.toHaveProperty('branchId');
+  expect(body).not.toHaveProperty('environmentIds');
+  expect(body).not.toHaveProperty('moduleId');
 });

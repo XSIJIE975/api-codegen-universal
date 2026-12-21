@@ -202,6 +202,10 @@ await adapter.parse(
 
     // 可选: 导出范围配置
     exportOptions: {
+      // 可选: 指定模块 / 分支 / 环境
+      // moduleId: 123456,
+      // branchId: 123,
+      // environmentIds: [456],
       scope: {
         type: 'ALL', // 'ALL' (全部) | 'SELECTED_ENDPOINTS' (指定接口) | 'SELECTED_TAGS' (指定标签) | 'SELECTED_FOLDERS' (指定目录)
         // selectedEndpointIds: [123, 456],

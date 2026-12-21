@@ -586,7 +586,6 @@ export function buildExportRequestBody(
   exportOptions: Partial<ApifoxExportToOpenAPIOptions> | undefined,
 ): ApifoxExportToOpenAPIOptions {
   const exportOpts = exportOptions ?? {};
-
   return {
     exportFormat: exportOpts.exportFormat ?? 'JSON',
     oasVersion: exportOpts.oasVersion ?? '3.0',
@@ -596,6 +595,11 @@ export function buildExportRequestBody(
       includeApifoxExtensionProperties: false,
       ...exportOpts.options,
     },
+    ...(exportOpts.branchId != null && { branchId: exportOpts.branchId }),
+    ...(exportOpts.environmentIds != null && {
+      environmentIds: exportOpts.environmentIds,
+    }),
+    ...(exportOpts.moduleId != null && { moduleId: exportOpts.moduleId }),
   };
 }
 
