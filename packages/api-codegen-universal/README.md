@@ -208,6 +208,10 @@ await adapter.parse(
 
     // Optional: Export scope configuration
     exportOptions: {
+      // Optional: Specify module / branch / environments
+      // moduleId: 123456,
+      // branchId: 123,
+      // environmentIds: [456],
       scope: {
         type: 'ALL', // 'ALL' | 'SELECTED_ENDPOINTS' | 'SELECTED_TAGS' | 'SELECTED_FOLDERS'
         // selectedEndpointIds: [123, 456],
