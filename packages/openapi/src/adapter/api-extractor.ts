@@ -25,7 +25,10 @@ import {
   buildOperationsMap,
 } from './ast-utils';
 import { PathClassifier } from '../utils/path-classifier';
-import { resolveOperationIdCollisions } from '../utils/operation-id-utils';
+import {
+  resolveOperationIdCollisions,
+  sanitizeOperationId,
+} from '../utils/operation-id-utils';
 import { ParameterExtractor } from './parameter-extractor';
 import { RequestResponseExtractor } from './request-response-extractor';
 
@@ -119,6 +122,10 @@ export class ApiExtractor {
         if (!operationId) {
           operationId = generateOperationId(path, method);
         }
+
+        // 统一规范化：Apifox 等来源的 operationId 可能含 `{id}` 等非法字符，
+        // 必须在消歧与派生类型名之前清洗，保证下游标识符合法且命名稳定。
+        operationId = sanitizeOperationId(operationId);
 
         const jsDocComment = extractJSDocComment(methodMember);
         const jsDocInfo = jsDocComment ? parseJSDoc(jsDocComment) : undefined;
