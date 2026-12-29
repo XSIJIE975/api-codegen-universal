@@ -20,6 +20,50 @@ export interface OperationRef {
   operationId: string;
 }
 
+/** 非法字符：仅保留字母、数字及 NamingUtils.convert 识别的分隔符 `_`、`-` */
+const ILLEGAL_OPERATION_ID_CHARS_RE = /[^A-Za-z0-9_-]/g;
+
+/** 路径参数占位符：{id}、{user-id} 等 */
+const PATH_PARAM_PLACEHOLDER_RE = /\{([^{}]*)\}/g;
+
+/** 参数名内的非法字符：`{user-id}` 归一化为 `user_id`，避免残留分隔符 */
+const PARAM_NAME_ILLEGAL_CHARS_RE = /[^A-Za-z0-9]/g;
+
+/** 清洗后为空时的兜底 operationId */
+const FALLBACK_OPERATION_ID = 'operation';
+
+/**
+ * 规范化 operationId 中的非法字符。
+ *
+ * 背景：Apifox 等来源的 operationId 常由 method + path 拼接而来，
+ * 路径参数占位符 `{id}` 会被原样保留（如 `get_api_news_download{id}`）。
+ * 这些字符会沿 operationId 流入参数接口、请求体、响应与内联 schema 的类型名，
+ * 产出 `...Download{id}PathParams` 之类的非法 TypeScript 标识符。
+ *
+ * 规则（ASCII 规范化）：
+ * - `{param}` → `_by_${param}`（参数名内非法字符转 `_`），与 `generateOperationId` 的 `ById` 语义对齐；
+ * - 其余不在 `[A-Za-z0-9_-]` 内的字符（`.`、`:`、空格、`/`、`$`、Unicode 等）→ `_`；
+ * - 合并连续 `_` 并去掉首尾 `_`、`-`；
+ * - 以数字开头时前缀 `api_`，空结果回退为 `operation`；
+ * - 已是规范形式（仅含 `[A-Za-z0-9_-]`、无首尾 `_`/`-`、无连续 `_`）的 operationId 原样返回。
+ */
+export function sanitizeOperationId(operationId: string): string {
+  let result = operationId.replace(
+    PATH_PARAM_PLACEHOLDER_RE,
+    (_match: string, param: string) =>
+      `_by_${param.replace(PARAM_NAME_ILLEGAL_CHARS_RE, '_')}`,
+  );
+
+  result = result
+    .replace(ILLEGAL_OPERATION_ID_CHARS_RE, '_')
+    .replace(/_+/g, '_')
+    .replace(/^[-_]+|[-_]+$/g, '');
+
+  if (!result) return FALLBACK_OPERATION_ID;
+  if (/^[0-9]/.test(result)) result = `api_${result}`;
+  return result;
+}
+
 /**
  * 计算 operationId 的归一化 key。
  * 与 lodash camelCase / NamingUtils.convert 的坍缩行为保持一致：

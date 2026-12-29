@@ -40,12 +40,13 @@ function convert(name: string, style: NamingStyle): string {
       // AuthController_register_Query_Params -> auth_controller_register_query_params
       // UserDto -> user_dto
       // APIResponse -> api_response
+      // get-user -> get_user（`-` 与 `_` 统一为下划线，避免非法标识符）
       return name
         .replace(/([a-z])([A-Z])/g, '$1_$2')
         .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
         .toLowerCase()
-        .replace(/^_/, '')
-        .replace(/_+/g, '_');
+        .replace(/^[-_]/, '')
+        .replace(/[-_]+/g, '_');
 
     default:
       return name;

@@ -9,6 +9,7 @@ import type {
   SchemaDefinition,
   ParametersDefinition,
   NamingStyle,
+  WarningsCollector,
 } from '@api-codegen-universal/core';
 import {
   extractOperationIdReference,
@@ -17,6 +18,10 @@ import {
   buildOperationsMap,
 } from './ast-utils';
 import { NamingUtils } from '../utils/naming-utils';
+import {
+  resolveOperationIdCollisions,
+  sanitizeOperationId,
+} from '../utils/operation-id-utils';
 import { applyTypeNamePrefix } from '../utils/type-name-prefix';
 import type { SchemaExtractor } from './schema-extractor';
 import type { InterfaceGenerator } from './interface-generator';
@@ -58,8 +63,15 @@ export class ParameterExtractor {
     operationsNode: ts.InterfaceDeclaration | undefined,
     schemas: Record<string, SchemaDefinition>,
     interfaces: Record<string, string>,
+    warnings?: WarningsCollector,
   ): void {
     const operationsMap = buildOperationsMap(operationsNode);
+    const pendingOperations: Array<{
+      path: string;
+      method: string;
+      operationId: string;
+      operationNode: ts.TypeLiteralNode;
+    }> = [];
 
     for (const pathMember of pathsNode.members) {
       if (
@@ -101,21 +113,37 @@ export class ParameterExtractor {
           operationId = `temp_${path}_${methodMember.name.getText()}`;
         }
 
-        for (const member of operationNode.members) {
-          if (ts.isPropertySignature(member) && member.name) {
-            const propName = (member.name as ts.Identifier).text;
-            if (
-              propName === 'parameters' &&
-              member.type &&
-              ts.isTypeLiteralNode(member.type)
-            ) {
-              this.extractParameters(
-                operationId,
-                member.type,
-                schemas,
-                interfaces,
-              );
-            }
+        // 与 extractAPIs 保持同一规范化，避免参数接口名出现非法字符
+        operationId = sanitizeOperationId(operationId);
+
+        pendingOperations.push({
+          path,
+          method: methodName.toUpperCase(),
+          operationId,
+          operationNode,
+        });
+      }
+    }
+
+    // 规范化可能引入新的重名（如 get_user{id} 与 get_user_by_id），
+    // 需与 extractAPIs 一样先消歧，避免后面的接口静默覆盖前面的接口。
+    resolveOperationIdCollisions(pendingOperations, warnings);
+
+    for (const op of pendingOperations) {
+      for (const member of op.operationNode.members) {
+        if (ts.isPropertySignature(member) && member.name) {
+          const propName = (member.name as ts.Identifier).text;
+          if (
+            propName === 'parameters' &&
+            member.type &&
+            ts.isTypeLiteralNode(member.type)
+          ) {
+            this.extractParameters(
+              op.operationId,
+              member.type,
+              schemas,
+              interfaces,
+            );
           }
         }
       }

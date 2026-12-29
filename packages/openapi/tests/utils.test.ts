@@ -37,6 +37,11 @@ test('NamingUtils.convert: snake_case', () => {
   expect(NamingUtils.convert('auth_controller_register', 'snake_case')).toBe(
     'auth_controller_register',
   );
+  // 连字符统一为下划线，避免产出非法标识符
+  expect(NamingUtils.convert('get-user', 'snake_case')).toBe('get_user');
+  expect(NamingUtils.convert('get--user', 'snake_case')).toBe('get_user');
+  expect(NamingUtils.convert('user-', 'snake_case')).toBe('user_');
+  expect(NamingUtils.convert('___', 'snake_case')).toBe('_');
 });
 
 test('NamingUtils.convert: handles empty/edge cases', () => {

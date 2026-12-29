@@ -480,13 +480,14 @@ function runExtraction(
       );
     } else {
       // 即使不生成 APIs，也需要提取参数接口。
-      // 注意：该路径的兜底 id（temp_${path}_…）含完整 path，不参与
-      // extractAPIs 的 operationId 归一化消歧。
+      // 与 extractAPIs 一致，经 sanitizeOperationId 规范化后再参与
+      // operationId 归一化消歧。
       parameterExtractor.extractParametersOnly(
         pathsNode,
         operationsNode,
         ctx.schemas,
         ctx.interfaces,
+        ctx.warnings,
       );
     }
   }
